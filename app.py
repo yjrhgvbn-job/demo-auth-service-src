@@ -3,10 +3,22 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
+from validation import parse_registration_request
+
 
 def build_response(method: str, path: str, body: bytes) -> tuple[int, dict[str, Any]]:
     if method == "GET" and path == "/health":
         return HTTPStatus.OK, {"status": "ok", "service": "demo-auth-service"}
+
+    if method == "POST" and path == "/register":
+        request, validation_error = parse_registration_request(body)
+        if validation_error is not None:
+            return HTTPStatus.BAD_REQUEST, validation_error.to_response()
+
+        return HTTPStatus.OK, {
+            "status": "validated",
+            "email": request.email,
+        }
 
     return HTTPStatus.NOT_FOUND, {
         "error": "not_found",
