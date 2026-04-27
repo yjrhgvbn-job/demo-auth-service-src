@@ -3,10 +3,67 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
+from security import create_token, hash_password
+from storage import add_user, get_user
+from validation import is_valid_email, normalize_email
+
+
+def _register_user(body: bytes) -> tuple[int, dict[str, Any]]:
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "invalid_request",
+            "message": "request body must be valid JSON",
+        }
+
+    if not isinstance(payload, dict):
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "invalid_request",
+            "message": "request body must be a JSON object",
+        }
+
+    email = payload.get("email")
+    password = payload.get("password")
+
+    if not isinstance(email, str) or not isinstance(password, str):
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "invalid_request",
+            "message": "email and password are required",
+        }
+
+    normalized_email = normalize_email(email)
+    if not is_valid_email(normalized_email):
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "invalid_request",
+            "message": "email must be a valid email address",
+        }
+
+    if not password:
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "invalid_request",
+            "message": "password must not be empty",
+        }
+
+    if get_user(normalized_email) is not None:
+        return HTTPStatus.CONFLICT, {
+            "error": "user_exists",
+            "message": "a user with that email already exists",
+        }
+
+    user = add_user(normalized_email, hash_password(password))
+    return HTTPStatus.CREATED, {
+        "email": user.email,
+        "token": create_token(user.email),
+    }
+
 
 def build_response(method: str, path: str, body: bytes) -> tuple[int, dict[str, Any]]:
     if method == "GET" and path == "/health":
         return HTTPStatus.OK, {"status": "ok", "service": "demo-auth-service"}
+
+    if method == "POST" and path == "/register":
+        return _register_user(body)
 
     return HTTPStatus.NOT_FOUND, {
         "error": "not_found",
