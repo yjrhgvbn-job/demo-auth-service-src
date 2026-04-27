@@ -3,10 +3,36 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
+from security import create_token, hash_password
+from storage import add_user
+from validation import parse_registration_request
+
+
+def _build_register_response(body: bytes) -> tuple[int, dict[str, Any]]:
+    request, validation_error = parse_registration_request(body)
+    if validation_error is not None:
+        return validation_error.status_code, validation_error.to_response()
+
+    try:
+        user = add_user(request.email, hash_password(request.password))
+    except ValueError:
+        return HTTPStatus.CONFLICT, {
+            "error": "user_exists",
+            "message": "A user with this email already exists",
+        }
+
+    return HTTPStatus.CREATED, {
+        "email": user.email,
+        "token": create_token(user.email),
+    }
+
 
 def build_response(method: str, path: str, body: bytes) -> tuple[int, dict[str, Any]]:
     if method == "GET" and path == "/health":
         return HTTPStatus.OK, {"status": "ok", "service": "demo-auth-service"}
+
+    if method == "POST" and path == "/register":
+        return _build_register_response(body)
 
     return HTTPStatus.NOT_FOUND, {
         "error": "not_found",
