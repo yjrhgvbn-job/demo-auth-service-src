@@ -3,10 +3,42 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
+from security import create_token, hash_password
+from storage import add_user
+from validation import ValidationError, validate_registration_payload
+
+
+def _build_register_response(body: bytes) -> tuple[int, dict[str, Any]]:
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "invalid_json",
+            "message": "Request body must be valid JSON",
+        }
+
+    try:
+        email, password = validate_registration_payload(payload)
+    except ValidationError as error:
+        return error.status_code, {"error": error.error, "message": error.message}
+
+    try:
+        add_user(email, hash_password(password))
+    except ValueError:
+        return HTTPStatus.CONFLICT, {
+            "error": "user_exists",
+            "message": "A user with this email already exists",
+        }
+
+    return HTTPStatus.CREATED, {"email": email, "token": create_token(email)}
+
 
 def build_response(method: str, path: str, body: bytes) -> tuple[int, dict[str, Any]]:
     if method == "GET" and path == "/health":
         return HTTPStatus.OK, {"status": "ok", "service": "demo-auth-service"}
+
+    if method == "POST" and path == "/register":
+        return _build_register_response(body)
 
     return HTTPStatus.NOT_FOUND, {
         "error": "not_found",
